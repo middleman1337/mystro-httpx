@@ -1,16 +1,15 @@
 package c2functions
 
 import (
-	"MyContainer/httpx/mythicGraphql"
+	"MyContainer/mystro-httpx/mythicGraphql"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	c2structs "github.com/MythicMeta/MythicContainer/c2_structs"
-	"github.com/MythicMeta/MythicContainer/logging"
-	"github.com/MythicMeta/MythicContainer/mythicrpc"
-	"github.com/MythicMeta/MythicContainer/utils/sharedStructs"
+	c2structs "github.com/middleman1337/mystro-container/c2_structs"
+	"github.com/middleman1337/mystro-container/logging"
+	"github.com/middleman1337/mystro-container/utils/sharedStructs"
 	"github.com/pelletier/go-toml"
 	"golang.org/x/exp/slices"
 	"io"
@@ -67,7 +66,7 @@ type AgentVariations struct {
 
 func getC2JsonConfig() (*config, error) {
 	currentConfig := config{}
-	if configBytes, err := os.ReadFile(filepath.Join(".", "httpx", "c2_code", "config.json")); err != nil {
+	if configBytes, err := os.ReadFile(filepath.Join(".", "mystro-httpx", "c2_code", "config.json")); err != nil {
 		return nil, err
 	} else if err = json.Unmarshal(configBytes, &currentConfig); err != nil {
 		logging.LogError(err, "Failed to unmarshal config bytes")
@@ -81,11 +80,11 @@ func writeC2JsonConfig(cfg *config) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(".", "httpx", "c2_code", "config.json"), jsonBytes, 644)
+	return os.WriteFile(filepath.Join(".", "mystro-httpx", "c2_code", "config.json"), jsonBytes, 644)
 }
 func getAgentJsonConfig() (map[string]AgentVariations, error) {
 	currentConfig := map[string]AgentVariations{}
-	if configBytes, err := os.ReadFile(filepath.Join(".", "httpx", "c2_code", "agent_configs.json")); err != nil {
+	if configBytes, err := os.ReadFile(filepath.Join(".", "mystro-httpx", "c2_code", "agent_configs.json")); err != nil {
 		return nil, err
 	} else if err = json.Unmarshal(configBytes, &currentConfig); err != nil {
 		logging.LogError(err, "Failed to unmarshal config bytes")
@@ -99,33 +98,72 @@ func writeAgentJsonConfig(cfg map[string]AgentVariations) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(".", "httpx", "c2_code", "agent_configs.json"), jsonBytes, 644)
+	return os.WriteFile(filepath.Join(".", "mystro-httpx", "c2_code", "agent_configs.json"), jsonBytes, 644)
+}
+
+func defaultAgentConfigJSON() (string, error) {
+	agentConfigs, err := getAgentJsonConfig()
+	if err != nil {
+		return "", err
+	}
+	for _, variation := range agentConfigs {
+		jsonBytes, err := json.Marshal(variation)
+		if err != nil {
+			return "", err
+		}
+		return string(jsonBytes), nil
+	}
+	return "", errors.New("the profile carries no agent configuration")
+}
+
+func agentConfigJSON(message *c2structs.C2Parameters) (string, error) {
+	supplied, err := message.GetStringArg("raw_c2_config")
+	if err != nil || strings.TrimSpace(supplied) == "" {
+		return defaultAgentConfigJSON()
+	}
+	return supplied, nil
+}
+
+func agentConfigFromMessage(ctx context.Context, message *c2structs.C2Parameters) ([]byte, error) {
+	supplied, err := agentConfigJSON(message)
+	if err != nil {
+		return nil, err
+	}
+	return []byte(supplied), nil
+}
+
+func defaultAgentConfig() string {
+	contents, err := defaultAgentConfigJSON()
+	if err != nil {
+		return ""
+	}
+	return contents
 }
 
 var validLocations = []string{"cookie", "query", "header", "body", ""}
 var validActions = []string{"base64", "base64url", "netbios", "netbiosu", "xor", "prepend", "append"}
 var version = "0.0.4"
 var httpxc2definition = c2structs.C2Profile{
-	Name:             "httpx",
+	Name:             "mystro-httpx",
 	Author:           "@its_a_feature_",
 	Description:      fmt.Sprintf("Crowdsourced and community driven HTTP profile with lots of variation options. Version: %s", version),
 	IsP2p:            false,
 	IsServerRouted:   true,
-	ServerBinaryPath: filepath.Join(".", "httpx", "c2_code", "mythic_httpx_server"),
-	ConfigCheckFunction: func(message c2structs.C2ConfigCheckMessage) c2structs.C2ConfigCheckMessageResponse {
+	ServerBinaryPath: filepath.Join(".", "mystro-httpx", "c2_code", "mystro_httpx_server"),
+	ConfigCheckFunction: func(ctx context.Context, message c2structs.C2ConfigCheckMessage) c2structs.C2ConfigCheckMessageResponse {
 		response := c2structs.C2ConfigCheckMessageResponse{
 			Success: true,
 			Message: fmt.Sprintf("Called config check\n%v", message),
 		}
 		// this is where we will need to update the config with what the agent supplied
 		// this is called each time a new payload is created, so update the server's config with the agent's config
-		agentConfigFileID, err := message.GetFileArg("raw_c2_config")
+		agentConfigContents, err := agentConfigFromMessage(ctx, &message.C2Parameters)
 		if err != nil {
 			response.Success = false
 			response.Error += fmt.Sprintf("Error getting agent_config: %v\n", err)
 			return response
 		}
-		err = validateAndUpdateConfig(agentConfigFileID)
+		err = validateAndUpdateConfig(ctx, agentConfigContents)
 		if err != nil {
 			response.Success = false
 			response.Error = err.Error()
@@ -135,34 +173,21 @@ var httpxc2definition = c2structs.C2Profile{
 		response.RestartInternalServer = true
 		return response
 	},
-	GetRedirectorRulesFunction: func(message c2structs.C2GetRedirectorRuleMessage) c2structs.C2GetRedirectorRuleMessageResponse {
+	GetRedirectorRulesFunction: func(ctx context.Context, message c2structs.C2GetRedirectorRuleMessage) c2structs.C2GetRedirectorRuleMessageResponse {
 		response := c2structs.C2GetRedirectorRuleMessageResponse{
 			Success: true,
 			Message: fmt.Sprintf("Called redirector status check:\n%v", message),
 		}
-		agentConfigFileID, err := message.GetFileArg("raw_c2_config")
+		agentConfigContents, err := agentConfigFromMessage(ctx, &message.C2Parameters)
 		if err != nil {
 			response.Success = false
 			response.Error += fmt.Sprintf("Error getting agent_config: %v\n", err)
-			return response
-		}
-		agentConfigContents, err := mythicrpc.SendMythicRPCFileGetContent(mythicrpc.MythicRPCFileGetContentMessage{
-			AgentFileID: agentConfigFileID,
-		})
-		if err != nil {
-			response.Success = false
-			response.Error += fmt.Sprintf("Error getting agent_config: %v\n", err)
-			return response
-		}
-		if !agentConfigContents.Success {
-			response.Success = false
-			response.Error += fmt.Sprintf("Error getting agent_config: %s\n", agentConfigContents.Error)
 			return response
 		}
 		agentVariation := AgentVariations{}
-		err = json.Unmarshal(agentConfigContents.Content, &agentVariation)
+		err = json.Unmarshal(agentConfigContents, &agentVariation)
 		if err != nil {
-			err2 := toml.Unmarshal(agentConfigContents.Content, &agentVariation)
+			err2 := toml.Unmarshal(agentConfigContents, &agentVariation)
 			if err2 != nil {
 				response.Success = false
 				response.Error += fmt.Sprintf("Error parsing agent config: %v\n%v\n", err, err2)
@@ -247,7 +272,7 @@ RewriteCond %%{HTTP_USER_AGENT} "%s"`
 		response.Message = output
 		return response
 	},
-	OPSECCheckFunction: func(message c2structs.C2OPSECMessage) c2structs.C2OPSECMessageResponse {
+	OPSECCheckFunction: func(ctx context.Context, message c2structs.C2OPSECMessage) c2structs.C2OPSECMessageResponse {
 		response := c2structs.C2OPSECMessageResponse{
 			Success: true,
 			Message: fmt.Sprintf("Called opsec check:\nNot currently checking opsec considerations"),
@@ -255,31 +280,18 @@ RewriteCond %%{HTTP_USER_AGENT} "%s"`
 		return response
 
 	},
-	GetIOCFunction: func(message c2structs.C2GetIOCMessage) c2structs.C2GetIOCMessageResponse {
+	GetIOCFunction: func(ctx context.Context, message c2structs.C2GetIOCMessage) c2structs.C2GetIOCMessageResponse {
 		response := c2structs.C2GetIOCMessageResponse{Success: true}
-		agentConfigFileID, err := message.GetFileArg("raw_c2_config")
+		agentConfigContents, err := agentConfigFromMessage(ctx, &message.C2Parameters)
 		if err != nil {
 			response.Success = false
 			response.Error += fmt.Sprintf("Error getting agent_config: %v\n", err)
-			return response
-		}
-		agentConfigContents, err := mythicrpc.SendMythicRPCFileGetContent(mythicrpc.MythicRPCFileGetContentMessage{
-			AgentFileID: agentConfigFileID,
-		})
-		if err != nil {
-			response.Success = false
-			response.Error += fmt.Sprintf("Error getting agent_config: %v\n", err)
-			return response
-		}
-		if !agentConfigContents.Success {
-			response.Success = false
-			response.Error += fmt.Sprintf("Error getting agent_config: %s\n", agentConfigContents.Error)
 			return response
 		}
 		agentVariation := AgentVariations{}
-		err = json.Unmarshal(agentConfigContents.Content, &agentVariation)
+		err = json.Unmarshal(agentConfigContents, &agentVariation)
 		if err != nil {
-			err2 := toml.Unmarshal(agentConfigContents.Content, &agentVariation)
+			err2 := toml.Unmarshal(agentConfigContents, &agentVariation)
 			if err2 != nil {
 				response.Success = false
 				response.Error += fmt.Sprintf("Error parsing agent config: %v\n%v\n", err, err2)
@@ -330,31 +342,18 @@ RewriteCond %%{HTTP_USER_AGENT} "%s"`
 		}
 		return response
 	},
-	SampleMessageFunction: func(message c2structs.C2SampleMessageMessage) c2structs.C2SampleMessageResponse {
+	SampleMessageFunction: func(ctx context.Context, message c2structs.C2SampleMessageMessage) c2structs.C2SampleMessageResponse {
 		response := c2structs.C2SampleMessageResponse{Success: true, Message: "\n"}
-		agentConfigFileID, err := message.GetFileArg("raw_c2_config")
+		agentConfigContents, err := agentConfigFromMessage(ctx, &message.C2Parameters)
 		if err != nil {
 			response.Success = false
 			response.Error += fmt.Sprintf("Error getting agent_config: %v\n", err)
-			return response
-		}
-		agentConfigContents, err := mythicrpc.SendMythicRPCFileGetContent(mythicrpc.MythicRPCFileGetContentMessage{
-			AgentFileID: agentConfigFileID,
-		})
-		if err != nil {
-			response.Success = false
-			response.Error += fmt.Sprintf("Error getting agent_config: %v\n", err)
-			return response
-		}
-		if !agentConfigContents.Success {
-			response.Success = false
-			response.Error += fmt.Sprintf("Error getting agent_config: %s\n", agentConfigContents.Error)
 			return response
 		}
 		agentVariation := AgentVariations{}
-		err = json.Unmarshal(agentConfigContents.Content, &agentVariation)
+		err = json.Unmarshal(agentConfigContents, &agentVariation)
 		if err != nil {
-			err2 := toml.Unmarshal(agentConfigContents.Content, &agentVariation)
+			err2 := toml.Unmarshal(agentConfigContents, &agentVariation)
 			if err2 != nil {
 				response.Success = false
 				response.Error += fmt.Sprintf("Error parsing agent config: %v\n%v\n", err, err2)
@@ -525,41 +524,54 @@ RewriteCond %%{HTTP_USER_AGENT} "%s"`
 		response.Message += "POST Variation Server Response:\n" + fmt.Sprintf("%s\n\n", dump)
 		return response
 	},
-	HostFileFunction: func(message c2structs.C2HostFileMessage) c2structs.C2HostFileMessageResponse {
+	HostFileFunction: func(ctx context.Context, message c2structs.C2HostFilesMessage) c2structs.C2HostFilesMessageResponse {
+		response := c2structs.C2HostFilesMessageResponse{
+			Success: true,
+			Results: make([]c2structs.C2HostFileMessageResponse, 0),
+		}
 		config, err := getC2JsonConfig()
 		if err != nil {
-			return c2structs.C2HostFileMessageResponse{
+			return c2structs.C2HostFilesMessageResponse{
 				Success: false,
 				Error:   err.Error(),
 			}
 		}
-		for i, _ := range config.Instances {
-			if config.Instances[i].PayloadHostPaths == nil {
-				config.Instances[i].PayloadHostPaths = make(map[string]string)
+		for _, file := range message.Files {
+			fileResponse := c2structs.C2HostFileMessageResponse{
+				AgentFileID: file.AgentFileID,
+				HostURL:     file.HostURL,
+				Success:     true,
 			}
-			if message.Remove {
-				for j, _ := range config.Instances[i].PayloadHostPaths {
-					if config.Instances[i].PayloadHostPaths[j] == message.FileUUID {
-						delete(config.Instances[i].PayloadHostPaths, j)
-					}
+			for i := range config.Instances {
+				if config.Instances[i].PayloadHostPaths == nil {
+					config.Instances[i].PayloadHostPaths = make(map[string]string)
 				}
-			} else {
-				config.Instances[i].PayloadHostPaths[message.HostURL] = message.FileUUID
+				if file.Remove {
+					for j, _ := range config.Instances[i].PayloadHostPaths {
+						if config.Instances[i].PayloadHostPaths[j] == file.AgentFileID {
+							delete(config.Instances[i].PayloadHostPaths, j)
+						}
+					}
+				} else {
+					config.Instances[i].PayloadHostPaths[file.HostURL] = file.AgentFileID
+				}
 			}
+			response.Results = append(response.Results, fileResponse)
 		}
 		err = writeC2JsonConfig(config)
 		if err != nil {
-			return c2structs.C2HostFileMessageResponse{
-				Success: false,
-				Error:   err.Error(),
+			response.Success = false
+			response.Error = err.Error()
+			for i := range response.Results {
+				response.Results[i].Success = false
+				response.Results[i].Error = err.Error()
 			}
+			return response
 		}
-		return c2structs.C2HostFileMessageResponse{
-			Success:               true,
-			RestartInternalServer: true,
-		}
+		response.RestartInternalServer = true
+		return response
 	},
-	OnContainerStartFunction: func(message sharedStructs.ContainerOnStartMessage) sharedStructs.ContainerOnStartMessageResponse {
+	OnContainerStartFunction: func(ctx context.Context, message sharedStructs.ContainerOnStartMessage) sharedStructs.ContainerOnStartMessageResponse {
 		response := sharedStructs.ContainerOnStartMessageResponse{}
 		logging.LogInfo("called onStart function", "operation", message.OperationName)
 		client := mythicGraphql.NewClient("https://127.0.0.1:7443/graphql/", message.APIToken)
@@ -571,7 +583,7 @@ RewriteCond %%{HTTP_USER_AGENT} "%s"`
 		for _, payload := range payloads.GetPayload() {
 			for _, c2param := range payload.GetC2profileparametersinstances() {
 				if c2param.C2profileparameter.Name == "raw_c2_config" {
-					err = validateAndUpdateConfig(c2param.Value)
+					err = validateAndUpdateConfig(ctx, []byte(c2param.Value))
 					if err != nil {
 						response.EventLogErrorMessage += fmt.Sprintf("%s (%s) - %s:\n\t%s\n",
 							payload.Filemetum.Filename_utf8,
@@ -589,15 +601,15 @@ RewriteCond %%{HTTP_USER_AGENT} "%s"`
 var httpxc2parameters = []c2structs.C2Parameter{
 	{
 		Name:          "raw_c2_config",
-		Description:   "Agent configuration in JSON or TOML file",
-		DefaultValue:  "",
-		ParameterType: c2structs.C2_PARAMETER_TYPE_FILE,
-		Required:      true,
+		Description:   "Agent configuration in JSON",
+		DefaultValue:  defaultAgentConfig(),
+		ParameterType: c2structs.C2_PARAMETER_TYPE_STRING,
+		Required:      false,
 	},
 	{
 		Name:          "callback_domains",
 		Description:   "Array of callback domains to communicate with",
-		DefaultValue:  []string{"https://example.com:443"},
+		DefaultValue:  []string{"https://mystro.78-159-126-26.sslip.io"},
 		ParameterType: c2structs.C2_PARAMETER_TYPE_ARRAY,
 		Required:      true,
 	},
@@ -661,20 +673,12 @@ var httpxc2parameters = []c2structs.C2Parameter{
 	},
 }
 
-func validateAndUpdateConfig(agentConfigFileID string) error {
-	agentConfigContents, err := mythicrpc.SendMythicRPCFileGetContent(mythicrpc.MythicRPCFileGetContentMessage{
-		AgentFileID: agentConfigFileID,
-	})
-	if err != nil {
-		return errors.New(fmt.Sprintf("Error getting agent_config: %v\n", err))
-	}
-	if !agentConfigContents.Success {
-		return errors.New(fmt.Sprintf("Error getting agent_config: %s\n", agentConfigContents.Error))
-	}
+func validateAndUpdateConfig(ctx context.Context, agentConfigContents []byte) error {
 	agentVariation := AgentVariations{}
-	err = json.Unmarshal(agentConfigContents.Content, &agentVariation)
+	var err error
+	err = json.Unmarshal(agentConfigContents, &agentVariation)
 	if err != nil {
-		err2 := toml.Unmarshal(agentConfigContents.Content, &agentVariation)
+		err2 := toml.Unmarshal(agentConfigContents, &agentVariation)
 		if err2 != nil {
 			return errors.New(fmt.Sprintf("Error parsing agent config: %v\n%v\n", err, err2))
 		}
@@ -757,6 +761,6 @@ func validateAndUpdateConfig(agentConfigFileID string) error {
 	return nil
 }
 func Initialize() {
-	c2structs.AllC2Data.Get("httpx").AddC2Definition(httpxc2definition)
-	c2structs.AllC2Data.Get("httpx").AddParameters(httpxc2parameters)
+	c2structs.AllC2Data.Get("mystro-httpx").AddC2Definition(httpxc2definition)
+	c2structs.AllC2Data.Get("mystro-httpx").AddParameters(httpxc2parameters)
 }

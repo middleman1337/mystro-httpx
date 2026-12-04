@@ -1,8 +1,8 @@
 package main
 
 import (
-	httpfunctions "MyContainer/httpx/c2functions"
-	"github.com/MythicMeta/MythicContainer"
+	httpfunctions "MyContainer/mystro-httpx/c2functions"
+	"github.com/middleman1337/mystro-container"
 )
 
 func main() {

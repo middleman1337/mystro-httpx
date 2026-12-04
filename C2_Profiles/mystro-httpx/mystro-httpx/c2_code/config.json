@@ -1,14 +1,14 @@
 {
     "instances": [
         {
-            "port": 82,
+            "port": 18083,
             "key_path": "privkey.pem",
             "cert_path": "fullchain.pem",
             "debug": false,
             "use_ssl": false,
             "payloads": {
             },
-            "bind_ip": "0.0.0.0"
+            "bind_ip": "127.0.0.1"
         }
     ]
 }

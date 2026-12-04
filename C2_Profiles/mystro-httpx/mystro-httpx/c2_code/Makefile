@@ -1,7 +1,7 @@
 .PHONY: default
 default: build_linux ;
 
-BINARY_NAME?=mythic_httpx_server
+BINARY_NAME?=mystro_httpx_server
 DEBUG_LEVEL?="debug"
 MYTHIC_SERVER_HOST?="127.0.0.1"
 MYTHIC_SERVER_PORT?="17443"

@@ -2,7 +2,7 @@ package webserver
 
 import (
 	"encoding/json"
-	"github.com/MythicMeta/MythicContainer/logging"
+	"github.com/middleman1337/mystro-container/logging"
 	"log"
 	"os"
 	"path/filepath"

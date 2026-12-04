@@ -1,0 +1,49 @@
+{
+    "mystro-httpx-default": {
+        "name": "mystro-httpx-default",
+        "get": {
+            "verb": "GET",
+            "uris": [
+                "/assets/js/app.min.js"
+            ],
+            "client": {
+                "headers": {
+                    "User-Agent": "Mozilla/5.0 (Windows NT 6.3; Trident/7.0; rv:11.0) like Gecko"
+                },
+                "parameters": {},
+                "domain_specific_headers": {},
+                "message": {
+                    "location": "body",
+                    "name": "message"
+                },
+                "transforms": []
+            },
+            "server": {
+                "headers": {},
+                "transforms": []
+            }
+        },
+        "post": {
+            "verb": "POST",
+            "uris": [
+                "/assets/js/app.min.js"
+            ],
+            "client": {
+                "headers": {
+                    "User-Agent": "Mozilla/5.0 (Windows NT 6.3; Trident/7.0; rv:11.0) like Gecko"
+                },
+                "parameters": {},
+                "domain_specific_headers": {},
+                "message": {
+                    "location": "body",
+                    "name": "message"
+                },
+                "transforms": []
+            },
+            "server": {
+                "headers": {},
+                "transforms": []
+            }
+        }
+    }
+}

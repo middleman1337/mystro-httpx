@@ -11,7 +11,7 @@ FROM alpine
 RUN apk add make
 
 COPY --from=builder /main /main
-COPY --from=builder /mythic_httpx_server /mythic_httpx_server
+COPY --from=builder /mystro_httpx_server /mystro_httpx_server
 
 WORKDIR /Mythic/
 

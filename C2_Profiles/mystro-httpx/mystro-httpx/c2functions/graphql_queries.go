@@ -9,7 +9,7 @@ GraphQL queries here are used to generate Go code and placed in `generated.go`.
 
 const GetPayloads = `# @genqlient
   query GetPayloadsQuery {
-      payload(order_by: {id: asc}, where: {build_phase: {_eq: "success"}, deleted: {_eq: false}, c2profileparametersinstances: {c2profile: {name: {_eq: "httpx"}}}}) {
+      payload(order_by: {id: asc}, where: {build_phase: {_eq: "success"}, deleted: {_eq: false}, c2profileparametersinstances: {c2profile: {name: {_eq: "mystro-httpx"}}}}) {
 		payloadtype {
 			name
 		}
@@ -17,7 +17,7 @@ const GetPayloads = `# @genqlient
 		filemetum {
 			filename_utf8
 		}
-		c2profileparametersinstances(where: {c2profile: {name: {_eq: "httpx"}}}) {
+		c2profileparametersinstances(where: {c2profile: {name: {_eq: "mystro-httpx"}}}) {
 		  value
 		  c2profileparameter {
 			name

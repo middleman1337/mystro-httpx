@@ -21,8 +21,8 @@ import (
 	"strings"
 	"time"
 
-	mythicConfig "github.com/MythicMeta/MythicContainer/config"
-	"github.com/MythicMeta/MythicContainer/logging"
+	mythicConfig "github.com/middleman1337/mystro-container/config"
+	"github.com/middleman1337/mystro-container/logging"
 	"github.com/gin-gonic/gin"
 )
 
@@ -185,7 +185,7 @@ func setRoutes(r *gin.Engine, configInstance instanceConfig) {
 				req.URL.Host = fmt.Sprintf("%s:%d", mythicConfig.MythicConfig.MythicServerHost, mythicConfig.MythicConfig.MythicServerPort)
 				req.Host = fmt.Sprintf("%s:%d", mythicConfig.MythicConfig.MythicServerHost, mythicConfig.MythicConfig.MythicServerPort)
 				req.URL.Path = fmt.Sprintf("/direct/download/%s", localVal)
-				req.Header.Add("mythic", "httpx")
+				req.Header.Add("mythic", "mystro-httpx")
 			}
 			proxyForFiles := httputil.ReverseProxy{Director: directorForFiles,
 				Transport: &http.Transport{
@@ -344,7 +344,7 @@ func proxyRequest(configInstance instanceConfig, proxy *httputil.ReverseProxy, v
 		req.URL.Host = fmt.Sprintf("%s:%d", mythicConfig.MythicConfig.MythicServerHost, mythicConfig.MythicConfig.MythicServerPort)
 		req.Host = fmt.Sprintf("%s:%d", mythicConfig.MythicConfig.MythicServerHost, mythicConfig.MythicConfig.MythicServerPort)
 		req.URL.Path = "/agent_message"
-		req.Header.Add("mythic", "httpx")
+		req.Header.Add("mythic", "mystro-httpx")
 		agentMessage, err := getMessageFromClient(req, variation)
 		if err != nil {
 			logging.LogError(err, "Failed to get message from client to proxy to mythic")

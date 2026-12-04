@@ -108,7 +108,7 @@ func (v *GetPayloadsQueryResponse) GetPayload() []GetPayloadsQueryPayload { retu
 // The query executed by GetPayloadsQuery.
 const GetPayloadsQuery_Operation = `
 query GetPayloadsQuery {
-	payload(order_by: {id:asc}, where: {build_phase:{_eq:"success"},deleted:{_eq:false},c2profileparametersinstances:{c2profile:{name:{_eq:"httpx"}}}}) {
+	payload(order_by: {id:asc}, where: {build_phase:{_eq:"success"},deleted:{_eq:false},c2profileparametersinstances:{c2profile:{name:{_eq:"mystro-httpx"}}}}) {
 		payloadtype {
 			name
 		}
@@ -116,7 +116,7 @@ query GetPayloadsQuery {
 		filemetum {
 			filename_utf8
 		}
-		c2profileparametersinstances(where: {c2profile:{name:{_eq:"httpx"}}}) {
+		c2profileparametersinstances(where: {c2profile:{name:{_eq:"mystro-httpx"}}}) {
 			value
 			c2profileparameter {
 				name
