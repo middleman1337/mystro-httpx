@@ -13,8 +13,8 @@
                 "parameters": {},
                 "domain_specific_headers": {},
                 "message": {
-                    "location": "body",
-                    "name": "message"
+                    "location": "query",
+                    "name": "q"
                 },
                 "transforms": []
             },
