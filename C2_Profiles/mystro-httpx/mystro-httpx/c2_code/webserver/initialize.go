@@ -39,14 +39,21 @@ func Initialize(configInstance instanceConfig) *gin.Engine {
 	// Recovery middleware recovers from any panics and writes a 500 if there was one.
 	r.Use(gin.CustomRecovery(func(c *gin.Context, recovered interface{}) {
 		if err, ok := recovered.(string); ok {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("error: %s", err)})
+			logging.LogError(nil, err)
 		}
-		c.AbortWithStatus(http.StatusInternalServerError)
+		serveDecoy(c, configInstance, http.StatusInternalServerError)
+		c.Abort()
 	}))
 	r.RedirectFixedPath = true
 	r.HandleMethodNotAllowed = true
 	r.RemoveExtraSlash = true
 	r.MaxMultipartMemory = 8 << 20 // 8 MB
+	r.NoRoute(func(c *gin.Context) {
+		serveDecoy(c, configInstance, http.StatusNotFound)
+	})
+	r.NoMethod(func(c *gin.Context) {
+		serveDecoy(c, configInstance, http.StatusMethodNotAllowed)
+	})
 	// set up the routes to use
 	setRoutes(r, configInstance)
 	return r
@@ -77,13 +84,32 @@ func StartServer(r *gin.Engine, configInstance instanceConfig) {
 }
 
 func backgroundRun(r *gin.Engine, address string) {
-	if err := r.Run(address); err != nil {
+	server := newServer(r, address)
+	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		logging.LogFatalError(err, "Failed to run webserver")
 	}
 }
 func backgroundRunTLS(r *gin.Engine, address string, certPath string, keyPath string) {
-	if err := r.RunTLS(address, certPath, keyPath); err != nil {
+	server := newServer(r, address)
+	if err := server.ListenAndServeTLS(certPath, keyPath); err != nil && err != http.ErrServerClosed {
 		logging.LogFatalError(err, "Failed to run webserver")
+	}
+}
+
+// newServer builds the http server of the profile.
+//
+// The timeouts keep a slow or a stalled client from holding a connection
+// open for ever: a server that answers slowly is a fingerprint, and a
+// connection that never ends is a way to keep the profile busy.
+func newServer(r *gin.Engine, address string) *http.Server {
+	return &http.Server{
+		Addr:              address,
+		Handler:           r,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		WriteTimeout:      120 * time.Second,
+		IdleTimeout:       90 * time.Second,
+		MaxHeaderBytes:    1 << 20,
 	}
 }
 
@@ -113,7 +139,7 @@ func InitializeGinLogger(configInstance instanceConfig) gin.HandlerFunc {
 		param.BodySize = c.Writer.Size()
 
 		if raw != "" {
-			path = path + "?" + raw
+			path = path + "?<redacted>"
 		}
 
 		param.Path = path
@@ -129,6 +155,20 @@ func InitializeGinLogger(configInstance instanceConfig) gin.HandlerFunc {
 		}
 		c.Next()
 	}
+}
+
+// MaxBodyBytes bounds the body the profile takes from a client and the
+// answer it takes from the team server.
+const MaxBodyBytes = 16 << 20
+
+// serveDecoy answers like an ordinary web server instead of a c2 that
+// answers every request with an error of its own.
+func serveDecoy(c *gin.Context, configInstance instanceConfig, status int) {
+	c.Header("Cache-Control", "no-store, max-age=0")
+	c.Header("Content-Type", "text/html; charset=utf-8")
+	c.Header("X-Content-Type-Options", "nosniff")
+	body := []byte("<html><head><title>404</title></head><body><h1>404 Not Found</h1></body></html>")
+	c.Data(status, "text/html; charset=utf-8", body)
 }
 
 func setRoutes(r *gin.Engine, configInstance instanceConfig) {
@@ -323,7 +363,7 @@ func getMessageFromClient(req *http.Request, variation AgentVariationConfig) ([]
 		return transformMessageFromClient([]byte(req.Header.Get(variation.Client.Message.Name)), variation)
 	default:
 		if req.ContentLength > 0 {
-			body, err := io.ReadAll(req.Body)
+			body, err := io.ReadAll(io.LimitReader(req.Body, MaxBodyBytes))
 			req.Body.Close()
 			if err != nil {
 				logging.LogError(err, "Failed to read body")
@@ -357,7 +397,7 @@ func proxyRequest(configInstance instanceConfig, proxy *httputil.ReverseProxy, v
 		for key, val := range variation.Server.Headers {
 			resp.Header.Set(key, val)
 		}
-		originalMessage, err := io.ReadAll(resp.Body)
+		originalMessage, err := io.ReadAll(io.LimitReader(resp.Body, MaxBodyBytes))
 		if err != nil {
 			logging.LogError(err, "failed to get message body from mythic's response")
 			return err
